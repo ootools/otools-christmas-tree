@@ -6,7 +6,7 @@
  * 手势判定（照搬新源，基于骨骼几何而非分类模型）：
  *  - 握拳 (≥3 指尖靠近手腕) → 聚合 TREE
  *  - 张手 (非握拳非捏合) → 散开 SCATTER（此后挥手可惯性旋转）
- *  - 捏合 (拇指尖 4 与食指尖 8 距离 < 0.08) → 抓取照片放大 ZOOM
+ *  - 捏合 (拇指尖 4 与食指尖 8 距离 < 0.10，松开阈值 0.16 迟滞) → 抓取照片放大 ZOOM
  *  - 挥动 (掌心位移增量) → 惯性旋转
  *
  * 资源位于 public/mediapipe/，构建后落到 dist/mediapipe/。路径用 import.meta.url
@@ -90,7 +90,10 @@ async function createLandmarkerAsBrowser(
   }
 }
 
-function classifyGesture(landmarks: NormalizedLandmark[]): { gesture: HandGesture; palmX: number; palmY: number } {
+function classifyGesture(
+  landmarks: NormalizedLandmark[],
+  previous: HandGesture | null,
+): { gesture: HandGesture; palmX: number; palmY: number } {
   const wrist = landmarks[0];
   const palmX = 1 - (wrist.x + landmarks[9].x) / 2; // 镜像 X
   const palmY = (wrist.y + landmarks[9].y) / 2;
@@ -102,10 +105,14 @@ function classifyGesture(landmarks: NormalizedLandmark[]): { gesture: HandGestur
     const d = Math.hypot(landmarks[tip].x - wrist.x, landmarks[tip].y - wrist.y);
     if (d < 0.25) folded += 1;
   }
-  // 捏合：拇指尖(4) 与食指尖(8) 距离 < 0.08
+  // 捏合迟滞：进入 0.10（略放宽，弱光/侧身时也捏得到），捏住后放宽到 0.16 才算松开。
+  // MediaPipe 骨骼点每帧有抖动，单阈值会在 0.08 附近反复横跳，
+  // 导致刚聚焦的照片立刻被下一帧的「张手」拉回去。
   const dPinch = Math.hypot(landmarks[4].x - landmarks[8].x, landmarks[4].y - landmarks[8].y);
-  const isPinch = dPinch < 0.08;
-  const isFist = folded >= 3;
+  const wasPinching = previous === TreeState.ZOOM;
+  const isPinch = dPinch < (wasPinching ? 0.16 : 0.10);
+  // 握拳同样给一点迟滞，避免聚合/散开边界抖动
+  const isFist = folded >= (previous === TreeState.TREE ? 2 : 3);
 
   let gesture: HandGesture;
   if (isPinch) gesture = TreeState.ZOOM;
@@ -235,7 +242,7 @@ export function useHandGesture({ enabled, debug, onGesture, onSwipe }: Options) 
           }
 
           if (hand) {
-            const { gesture, palmX, palmY } = classifyGesture(hand);
+            const { gesture, palmX, palmY } = classifyGesture(hand, lastGesture);
             // 状态变化时才上报（捏合持续时只进一次 ZOOM，不重复选照片）
             if (gesture !== lastGesture) {
               gestureRef.current(gesture);

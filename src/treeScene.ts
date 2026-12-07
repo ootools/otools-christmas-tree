@@ -420,6 +420,34 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
     raf = requestAnimationFrame(animate);
     time += 0.01;
 
+    // 先推进旋转，再刷新世界矩阵；这样聚焦照片的目标点用的是本帧的组变换，
+    // 不会追着上一帧的 matrixWorld 跑，避免放大后照片缓慢漂移。
+    if (currentState === TreeState.ZOOM) {
+      // 聚焦时冻结场景旋转，只衰减残余惯性
+      rotationVelocity.x *= 0.8;
+      rotationVelocity.y *= 0.8;
+    } else if (currentState === TreeState.SCATTER) {
+      if (handPresent) {
+        const deltaX = handPos.x - lastHandPos.x;
+        const deltaY = handPos.y - lastHandPos.y;
+        if (Math.abs(deltaX) > 0.001) rotationVelocity.y += deltaX * 0.2;
+        if (Math.abs(deltaY) > 0.001) rotationVelocity.x += deltaY * 0.1;
+        lastHandPos.x = handPos.x;
+        lastHandPos.y = handPos.y;
+        handPresent = false;
+      }
+      mainGroup.rotation.y += rotationVelocity.y;
+      mainGroup.rotation.x += rotationVelocity.x;
+      rotationVelocity.y *= 0.95;
+      rotationVelocity.x *= 0.95;
+      mainGroup.rotation.x *= 0.98;
+    } else {
+      mainGroup.rotation.y += 0.004;
+      mainGroup.rotation.x *= 0.95;
+    }
+    scene.updateMatrixWorld(true);
+    camera.updateMatrixWorld();
+
     const isZoom = currentState === TreeState.ZOOM;
     const isTree = currentState === TreeState.TREE;
 
@@ -494,30 +522,6 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
     const starTarget = isTree ? starTreePos : starScatterPos;
     star.position.lerp(starTarget, 0.05);
     star.rotation.y += 0.01;
-
-    // 旋转与惯性
-    if (isZoom) {
-      rotationVelocity.x *= 0.8;
-      rotationVelocity.y *= 0.8;
-    } else if (currentState === TreeState.SCATTER) {
-      if (handPresent) {
-        const deltaX = handPos.x - lastHandPos.x;
-        const deltaY = handPos.y - lastHandPos.y;
-        if (Math.abs(deltaX) > 0.001) rotationVelocity.y += deltaX * 0.2;
-        if (Math.abs(deltaY) > 0.001) rotationVelocity.x += deltaY * 0.1;
-        lastHandPos.x = handPos.x;
-        lastHandPos.y = handPos.y;
-        handPresent = false;
-      }
-      mainGroup.rotation.y += rotationVelocity.y;
-      mainGroup.rotation.x += rotationVelocity.x;
-      rotationVelocity.y *= 0.95;
-      rotationVelocity.x *= 0.95;
-      mainGroup.rotation.x *= 0.98;
-    } else {
-      mainGroup.rotation.y += 0.004;
-      mainGroup.rotation.x *= 0.95;
-    }
 
     composer.render();
   }

@@ -19,6 +19,8 @@ export default function App() {
   const sceneStateRef = useRef<TreeStateValue>(TreeState.TREE);
   const hasPhotosRef = useRef(false);
   const audioRef = useRef<ReturnType<typeof createTreeAudio> | null>(null);
+  // 聚焦保持：松手后延迟回到星云，避免捏合抖动把刚抓到的照片立刻拉走
+  const zoomExitTimerRef = useRef<number | null>(null);
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [sceneState, setSceneStateState] = useState<TreeStateValue>(TreeState.TREE);
@@ -34,6 +36,13 @@ export default function App() {
     sceneStateRef.current = next;
     setSceneStateState(next);
     sceneRef.current?.setState(next);
+  };
+
+  const clearZoomExitTimer = () => {
+    if (zoomExitTimerRef.current !== null) {
+      window.clearTimeout(zoomExitTimerRef.current);
+      zoomExitTimerRef.current = null;
+    }
   };
 
   // 初始化 3D 场景（原生 Three.js 引擎），组件卸载时释放
@@ -60,6 +69,8 @@ export default function App() {
     audioRef.current?.setEnabled(soundEnabled);
   }, [soundEnabled]);
 
+  useEffect(() => () => clearZoomExitTimer(), []);
+
   // 容器尺寸变化（面板展开/收起）时通知渲染器
   useEffect(() => {
     const el = canvasRef.current;
@@ -74,11 +85,14 @@ export default function App() {
     const scene = sceneRef.current;
     if (!scene) return;
     if (gesture === TreeState.ZOOM) {
-      // 捏合抓取：先在 SCATTER 态（照片漂浮），再选最近照片飞到镜头前
+      clearZoomExitTimer();
+      // 已经聚焦时不再重复抓取，否则骨骼点抖动会反复切换目标
+      if (sceneStateRef.current === TreeState.ZOOM) return;
       if (!hasPhotosRef.current) {
         setToast(t('needPhotosForZoom'));
         return;
       }
+      // 捏合抓取：先在 SCATTER 态（照片漂浮），再选最近照片飞到镜头前
       if (sceneStateRef.current === TreeState.TREE) scene.setState(TreeState.SCATTER);
       const photo = scene.zoomToNearestPhoto();
       if (photo) {
@@ -90,7 +104,21 @@ export default function App() {
       }
       return;
     }
-    // 握拳聚合 / 张手散开：退出放大态
+    if (gesture === TreeState.SCATTER && sceneStateRef.current === TreeState.ZOOM) {
+      // 松开手指会被识别成「张手」，先给照片 900ms 展示时间；
+      // 期间再次捏合会取消 timers，持续张手才回到星云。
+      if (zoomExitTimerRef.current === null) {
+        zoomExitTimerRef.current = window.setTimeout(() => {
+          zoomExitTimerRef.current = null;
+          sceneRef.current?.exitZoom();
+          setZoomPhoto(null);
+          setSceneState(TreeState.SCATTER);
+        }, 900);
+      }
+      return;
+    }
+    // 握拳聚合：立即退出聚焦
+    clearZoomExitTimer();
     if (zoomPhoto) setZoomPhoto(null);
     setSceneState(gesture);
   };
@@ -145,6 +173,7 @@ export default function App() {
   };
 
   const exitZoom = () => {
+    clearZoomExitTimer();
     sceneRef.current?.exitZoom();
     setZoomPhoto(null);
     setSceneState(TreeState.SCATTER);
