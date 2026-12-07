@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { t } from './i18n';
+import { createTreeAudio } from './audio';
 import { loadPhotosFromFolder, type PhotoSource } from './photos';
 import { useHandGesture } from './gesture';
 import { createTreeScene, TreeState, type TreeSceneHandle, type TreeStateValue } from './treeScene';
@@ -17,7 +18,9 @@ export default function App() {
   const sceneRef = useRef<TreeSceneHandle | null>(null);
   const sceneStateRef = useRef<TreeStateValue>(TreeState.TREE);
   const hasPhotosRef = useRef(false);
+  const audioRef = useRef<ReturnType<typeof createTreeAudio> | null>(null);
 
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [sceneState, setSceneStateState] = useState<TreeStateValue>(TreeState.TREE);
   const [folderLabel, setFolderLabel] = useState('');
   const [photoCount, setPhotoCount] = useState(0);
@@ -44,6 +47,19 @@ export default function App() {
     };
   }, []);
 
+  // 音效在首次用户点击时才创建 AudioContext（宿主/浏览器的自动播放限制）
+  useEffect(() => {
+    audioRef.current = createTreeAudio();
+    return () => {
+      audioRef.current?.dispose();
+      audioRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    audioRef.current?.setEnabled(soundEnabled);
+  }, [soundEnabled]);
+
   // 容器尺寸变化（面板展开/收起）时通知渲染器
   useEffect(() => {
     const el = canvasRef.current;
@@ -66,6 +82,8 @@ export default function App() {
       if (sceneStateRef.current === TreeState.TREE) scene.setState(TreeState.SCATTER);
       const photo = scene.zoomToNearestPhoto();
       if (photo) {
+        // 照片被“抓住”的瞬间响一声铃：选中反馈与场景切换同步
+        audioRef.current?.playSelect();
         sceneStateRef.current = TreeState.ZOOM;
         setSceneStateState(TreeState.ZOOM);
         setZoomPhoto(photo);
@@ -145,7 +163,7 @@ export default function App() {
     : gesture.status;
 
   return (
-    <div className="tree-root">
+    <div className="tree-root" onPointerDown={() => audioRef.current?.unlock()}>
       <div ref={canvasRef} className="tree-canvas" />
 
       {gestureEnabled && (
@@ -186,6 +204,12 @@ export default function App() {
       <div className="tree-toolbar">
         <button type="button" className="tree-btn subtle" onClick={openFolder} disabled={loading}>
           <span aria-hidden="true">📁</span> {t('openFolder')}
+        </button>
+        <button type="button"
+          className={`tree-btn subtle ${soundEnabled ? 'active' : ''}`}
+          onClick={() => setSoundEnabled((value) => !value)}
+          title={t('soundHint')}>
+          <span aria-hidden="true">{soundEnabled ? '🎵' : '🔇'}</span> {soundEnabled ? t('soundOn') : t('soundOff')}
         </button>
         <button type="button" className={`tree-btn subtle ${gestureEnabled ? 'active' : ''}`}
           onClick={() => setGestureEnabled((value) => !value)} title={t('gestureHint')}>

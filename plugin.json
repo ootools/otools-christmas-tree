@@ -4,7 +4,7 @@
   "displayName": "Christmas Tree",
   "displayNameCN": "圣诞记忆树",
   "developerName": "OTools",
-  "summary": "高保真 3D 交互圣诞树：数万发光粒子、彩灯、雪花与拍立得记忆画廊；可打开本机文件夹，把里面的照片挂上树，支持聚合/散开与可选手势控制。",
+  "summary": "高保真 3D 交互圣诞树：发光粒子、彩灯、雪花与拍立得记忆画廊；可打开本机文件夹把照片挂上树，支持聚合/散开、可选手势捏合放大照片，并内置圣诞铃音与选中音效。",
   "version": "0.1.0",
   "minOtoolsVersion": "0.9.8",
   "entry": "dist/index.html",
