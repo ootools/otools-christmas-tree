@@ -4,9 +4,10 @@
  * 关闭手势时整个 tasks-vision chunk 都不会被下载，圣诞树本体完全离线可用。
  *
  * 手势判定（照搬新源，基于骨骼几何而非分类模型）：
- *  - 握拳 (≥3 指尖靠近手腕) → 聚合 TREE
+ *  - 握拳 (≥2 指尖靠近手腕) → 聚合 TREE
  *  - 张手 (非握拳非捏合) → 散开 SCATTER（此后挥手可惯性旋转）
- *  - 捏合 (拇指尖 4 与食指尖 8 距离 < 0.10，松开阈值 0.16 迟滞) → 抓取照片放大 ZOOM
+ *  - 捏合 (拇指尖 4 与食指尖 8 距离 < 0.10，松开阈值 0.16 迟滞；其余手指伸开，
+ *    避免握拳时拇指食指相贴被误判) → 抓取照片放大 ZOOM
  *  - 挥动 (掌心位移增量) → 惯性旋转
  *
  * 资源位于 public/mediapipe/，构建后落到 dist/mediapipe/。路径用 import.meta.url
@@ -98,25 +99,26 @@ function classifyGesture(
   const palmX = 1 - (wrist.x + landmarks[9].x) / 2; // 镜像 X
   const palmY = (wrist.y + landmarks[9].y) / 2;
 
-  // 握拳：4 个指尖到手腕的距离 < 0.25
+  // 握拳：指尖到手腕的距离明显缩短。阈值放到 0.28，弱光/远景下也能判到；
+  // 先用 fold 计数判断「是不是握拳」，再判断捏合，顺序不能反。
   const tips = [8, 12, 16, 20];
   let folded = 0;
   for (const tip of tips) {
     const d = Math.hypot(landmarks[tip].x - wrist.x, landmarks[tip].y - wrist.y);
-    if (d < 0.25) folded += 1;
+    if (d < 0.28) folded += 1;
   }
-  // 捏合迟滞：进入 0.10（略放宽，弱光/侧身时也捏得到），捏住后放宽到 0.16 才算松开。
-  // MediaPipe 骨骼点每帧有抖动，单阈值会在 0.08 附近反复横跳，
-  // 导致刚聚焦的照片立刻被下一帧的「张手」拉回去。
-  const dPinch = Math.hypot(landmarks[4].x - landmarks[8].x, landmarks[4].y - landmarks[8].y);
+  const isFist = folded >= 2;
   const wasPinching = previous === TreeState.ZOOM;
-  const isPinch = dPinch < (wasPinching ? 0.16 : 0.10);
-  // 握拳同样给一点迟滞，避免聚合/散开边界抖动
-  const isFist = folded >= (previous === TreeState.TREE ? 2 : 3);
+
+  // 捏合迟滞：进入 0.10（略放宽，弱光/侧身时也捏得到），捏住后放宽到 0.16 才算松开。
+  // 关键：只有其余手指是伸开的时候才算「捏合抓照片」；握拳时拇指和食指
+  // 往往也贴在一起，若先判捏合就会把「聚合」误判成「抓取放大」。
+  const dPinch = Math.hypot(landmarks[4].x - landmarks[8].x, landmarks[4].y - landmarks[8].y);
+  const isPinch = folded <= 1 && dPinch < (wasPinching ? 0.16 : 0.10);
 
   let gesture: HandGesture;
-  if (isPinch) gesture = TreeState.ZOOM;
-  else if (isFist) gesture = TreeState.TREE;
+  if (isFist) gesture = TreeState.TREE;
+  else if (isPinch) gesture = TreeState.ZOOM;
   else gesture = TreeState.SCATTER;
   return { gesture, palmX, palmY };
 }
