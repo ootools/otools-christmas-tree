@@ -22,6 +22,10 @@ interface Options {
   debug: boolean;
   onAction: (action: TreeAction) => void;
   onRotate: (speed: number) => void;
+  /** 食指指尖屏幕归一化坐标（已做镜像修正，左上 0,0 → 右下 1,1），visible 表示是否有手 */
+  onCursor: (x: number, y: number, visible: boolean) => void;
+  /** 食指伸出（Pointing_Up）的上升沿：这一帧触发一次「点选」 */
+  onPick: () => void;
 }
 
 interface Recognizer {
@@ -75,15 +79,19 @@ async function createRecognizerAsBrowser(
   }
 }
 
-export function useGestureControl({ enabled, debug, onAction, onRotate }: Options) {
+export function useGestureControl({ enabled, debug, onAction, onRotate, onCursor, onPick }: Options) {
   const [status, setStatus] = useState('');
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const actionRef = useRef(onAction);
   const rotateRef = useRef(onRotate);
+  const cursorRef = useRef(onCursor);
+  const pickRef = useRef(onPick);
   const statusRef = useRef('');
   actionRef.current = onAction;
   rotateRef.current = onRotate;
+  cursorRef.current = onCursor;
+  pickRef.current = onPick;
 
   const updateStatus = (next: string) => {
     if (statusRef.current !== next) {
@@ -96,6 +104,7 @@ export function useGestureControl({ enabled, debug, onAction, onRotate }: Option
     if (!enabled) {
       updateStatus('');
       rotateRef.current(0);
+      cursorRef.current(0, 0, false);
       return;
     }
 
@@ -106,6 +115,7 @@ export function useGestureControl({ enabled, debug, onAction, onRotate }: Option
     let DrawingUtilsCtorRef: DrawingUtilsCtor | null = null;
     let handConnections: any = null;
     let lastTimestamp = 0;
+    let wasPointing = false;
 
     const setup = async () => {
       const fail = (stage: string, err: unknown) => {
@@ -192,10 +202,37 @@ export function useGestureControl({ enabled, debug, onAction, onRotate }: Option
             if (gesture.categoryName === 'Open_Palm') actionRef.current('CHAOS');
             if (gesture.categoryName === 'Closed_Fist') actionRef.current('FORMED');
           }
-          const landmark = results.landmarks?.[0]?.[0];
-          if (landmark) {
-            const speed = (0.5 - landmark.x) * 0.15;
-            rotateRef.current(Math.abs(speed) > 0.01 ? speed : 0);
+
+          // 虚拟光标：用食指指尖（landmark 8）映射到屏幕。摄像头画面在 UI 上镜像显示，
+          // 所以 x 取 (1 - x) 才与用户看到的手同向；y 直接用（图像坐标 y 向下，屏幕也向下）。
+          const handForCursor = results.landmarks?.[0];
+          const tip = handForCursor?.[8];
+          if (tip) {
+            cursorRef.current(1 - tip.x, tip.y, true);
+          } else {
+            cursorRef.current(0, 0, false);
+          }
+
+          // 「点选」= 食指伸出（Pointing_Up）的上升沿，只在从非指向变为指向的那一帧触发一次，
+          // 避免持续指向时每帧都放大。复位条件为手势变为其它类别或无手势。
+          const pointing = !!gesture && gesture.score > 0.5 && gesture.categoryName === 'Pointing_Up';
+          if (pointing && !wasPointing) pickRef.current();
+          wasPointing = pointing;
+
+          // 旋转用「掌心 5 点平均」而非手腕（landmarks[0]）：手腕位置稳定、x 幅度小，
+          // 恒速映射下几乎转不动；掌心移动幅度更大。系数调大、阈值调小，去掉死区。
+          const hand = results.landmarks?.[0];
+          if (hand && hand.length >= 17) {
+            const palmX = (
+              hand[0].x + hand[5].x + hand[9].x + hand[13].x + hand[17].x
+            ) / 5;
+            // 摄像头画面在 UI 上镜像显示（scaleX(-1)），landmark 来自未镜像的原始帧，
+            // 所以水平方向取反才跟手：手往视图右移 → palmX 变小 → 取反后树跟着往右转。
+            // 这是「每帧累加角度」，60fps 下 0.02 rad/frame ≈ 1.2 rad/s 已是舒适速度。
+            // 掌心偏离中心最多约 0.3，系数 0.12 → 峰值 0.036 rad/frame，再限幅到 ±0.03。
+            const raw = (palmX - 0.5) * 0.12;
+            const speed = Math.max(-0.03, Math.min(0.03, raw));
+            rotateRef.current(Math.abs(speed) > 0.004 ? speed : 0);
           } else {
             rotateRef.current(0);
           }
@@ -213,6 +250,7 @@ export function useGestureControl({ enabled, debug, onAction, onRotate }: Option
       stream?.getTracks().forEach((track) => track.stop());
       recognizer?.close?.();
       rotateRef.current(0);
+      cursorRef.current(0, 0, false);
     };
   }, [enabled, debug]);
 

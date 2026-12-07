@@ -16,7 +16,7 @@
   "loading": "Reading photos…",
   "noPhotos": "No supported images found (jpg/png/webp/gif/bmp)",
   "folderError": "Failed to read folder",
-  "gestureStatus": "Fist: assemble · Open palm: disperse · Move hand: rotate",
+  "gestureStatus": "Fist: assemble · Palm: disperse · Move: rotate · Point at a photo to open",
   "gestureLoading": "Loading gesture model…",
   "gestureError": "Gesture model failed to load; use the mouse instead",
   "admin": "Click a photo to enlarge · Drag to rotate · Scroll to zoom",

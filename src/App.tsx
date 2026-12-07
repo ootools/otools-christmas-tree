@@ -8,7 +8,7 @@
  *  - 增加 OTools 面板风格的工具栏与状态提示。
  */
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, extend, useFrame } from '@react-three/fiber';
+import { Canvas, extend, useFrame, useThree } from '@react-three/fiber';
 import {
   Float,
   OrbitControls,
@@ -199,23 +199,24 @@ function PhotoOrnaments({ state, photos, onSelect }: {
         };
         const handleOver = () => { document.body.style.cursor = 'zoom-in'; };
         const handleOut = () => { document.body.style.cursor = ''; };
+        const userData = { photo };
         return (
           <group key={i} scale={[item.scale, item.scale, item.scale]} rotation={state === 'CHAOS' ? item.chaosRotation : [0, 0, 0]}>
             <group position={[0, 0, 0.015]}>
-              <mesh geometry={photoGeometry} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
+              <mesh geometry={photoGeometry} userData={userData} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
                 <meshStandardMaterial map={texture} roughness={0.5} metalness={0}
                   emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={1} side={THREE.FrontSide} />
               </mesh>
-              <mesh geometry={borderGeometry} position={[0, -0.15, -0.01]} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
+              <mesh geometry={borderGeometry} position={[0, -0.15, -0.01]} userData={userData} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
                 <meshStandardMaterial color={item.borderColor} roughness={0.9} metalness={0} side={THREE.FrontSide} />
               </mesh>
             </group>
             <group position={[0, 0, -0.015]} rotation={[0, Math.PI, 0]}>
-              <mesh geometry={photoGeometry} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
+              <mesh geometry={photoGeometry} userData={userData} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
                 <meshStandardMaterial map={texture} roughness={0.5} metalness={0}
                   emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={1} side={THREE.FrontSide} />
               </mesh>
-              <mesh geometry={borderGeometry} position={[0, -0.15, -0.01]} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
+              <mesh geometry={borderGeometry} position={[0, -0.15, -0.01]} userData={userData} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
                 <meshStandardMaterial color={item.borderColor} roughness={0.9} metalness={0} side={THREE.FrontSide} />
               </mesh>
             </group>
@@ -356,11 +357,45 @@ function TopStar({ state }: { state: TreeAction }) {
   );
 }
 
-function Experience({ sceneState, rotationSpeed, photos, onSelectPhoto }: {
+/**
+ * 手势「虚拟光标点选」：在 Canvas 内用 raycaster 从相机按光标位置发射射线，
+ * 命中带 userData.photo 的照片挂饰时触发 onSelectPhoto。
+ * cursor / pickSeq 用 ref 传入（每帧变化，不能走 state 否则触发重渲染）。
+ */
+function GesturePicker({ cursor, pickSeq, onSelectPhoto }: {
+  cursor: React.MutableRefObject<{ x: number; y: number; visible: boolean }>;
+  pickSeq: React.MutableRefObject<number>;
+  onSelectPhoto: (photo: PhotoSource) => void;
+}) {
+  const { camera, scene, raycaster } = useThree();
+  const lastPick = useRef(0);
+  useFrame(() => {
+    if (pickSeq.current === lastPick.current) return;
+    lastPick.current = pickSeq.current;
+    const c = cursor.current;
+    if (!c.visible) return;
+    // 光标是屏幕归一化坐标（左上 0,0 → 右下 1,1），转成 NDC（中心 0，右下 -1/-1）
+    const ndc = new THREE.Vector2(c.x * 2 - 1, -(c.y * 2 - 1));
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(scene.children, true);
+    for (const hit of hits) {
+      const photo = hit.object.userData?.photo as PhotoSource | undefined;
+      if (photo) {
+        onSelectPhoto(photo);
+        break;
+      }
+    }
+  });
+  return null;
+}
+
+function Experience({ sceneState, rotationSpeed, photos, onSelectPhoto, gestureCursor, gesturePickSeq }: {
   sceneState: TreeAction;
   rotationSpeed: number;
   photos: PhotoSource[];
   onSelectPhoto: (photo: PhotoSource) => void;
+  gestureCursor: React.MutableRefObject<{ x: number; y: number; visible: boolean }>;
+  gesturePickSeq: React.MutableRefObject<number>;
 }) {
   const controlsRef = useRef<any>(null);
   useFrame(() => {
@@ -375,6 +410,7 @@ function Experience({ sceneState, rotationSpeed, photos, onSelectPhoto }: {
   return (
     <>
       <PerspectiveCamera makeDefault position={[0, 8, 60]} fov={45} />
+      <GesturePicker cursor={gestureCursor} pickSeq={gesturePickSeq} onSelectPhoto={onSelectPhoto} />
       <OrbitControls ref={controlsRef} enablePan={false} enableZoom={true}
         minDistance={30} maxDistance={120}
         autoRotate={rotationSpeed === 0 && sceneState === 'FORMED'} autoRotateSpeed={0.3}
@@ -418,6 +454,22 @@ export default function App() {
   const [gestureEnabled, setGestureEnabled] = useState(false);
   const [debug, setDebug] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<PhotoSource | null>(null);
+  const gestureCursor = useRef({ x: 0.5, y: 0.5, visible: false });
+  const gesturePickSeq = useRef(0);
+  const cursorDomRef = useRef<HTMLDivElement>(null);
+
+  const handleGestureCursor = (x: number, y: number, visible: boolean) => {
+    gestureCursor.current.x = x;
+    gestureCursor.current.y = y;
+    gestureCursor.current.visible = visible;
+    // 光标位置每帧变，直接改 DOM，避免 60fps 触发 React 重渲染
+    const el = cursorDomRef.current;
+    if (el) {
+      el.style.transform = `translate(${x * 100}vw, ${y * 100}vh)`;
+      el.style.opacity = visible ? '1' : '0';
+    }
+  };
+  const handleGesturePick = () => { gesturePickSeq.current += 1; };
 
   useEffect(() => {
     if (!selectedPhoto) return;
@@ -433,6 +485,8 @@ export default function App() {
     debug,
     onAction: setSceneState,
     onRotate: setRotationSpeed,
+    onCursor: handleGestureCursor,
+    onPick: handleGesturePick,
   });
 
   useEffect(() => {
@@ -480,9 +534,16 @@ export default function App() {
       <div className="tree-canvas">
         <Canvas dpr={[1, 2]} gl={{ toneMapping: THREE.ReinhardToneMapping }} shadows>
           <Experience sceneState={sceneState} rotationSpeed={rotationSpeed} photos={photos}
-            onSelectPhoto={setSelectedPhoto} />
+            onSelectPhoto={setSelectedPhoto} gestureCursor={gestureCursor} gesturePickSeq={gesturePickSeq} />
         </Canvas>
       </div>
+
+      {gestureEnabled && (
+        <div ref={cursorDomRef} className="tree-gesture-cursor" aria-hidden="true">
+          <span className="tree-gesture-cursor-ring" />
+          <span className="tree-gesture-cursor-dot" />
+        </div>
+      )}
 
       {selectedPhoto && (
         <div className="tree-lightbox" role="dialog" aria-modal="true" aria-label={t('photoView')}

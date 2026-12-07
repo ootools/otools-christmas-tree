@@ -222,6 +222,42 @@ html, body, #root {
 
 .tree-lightbox-close:hover { background: rgba(255, 215, 0, 0.18); border-color: rgba(255, 215, 0, 0.75); }
 
+/* 手势虚拟光标：跟随食指指尖，位于屏幕左上角原点，靠 transform 平移到指尖 */
+.tree-gesture-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 15;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+  will-change: transform;
+}
+
+.tree-gesture-cursor-ring,
+.tree-gesture-cursor-dot {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.tree-gesture-cursor-ring {
+  width: 34px;
+  height: 34px;
+  border: 2px solid rgba(255, 215, 0, 0.9);
+  box-shadow: 0 0 12px rgba(255, 215, 0, 0.45), inset 0 0 8px rgba(255, 215, 0, 0.2);
+}
+
+.tree-gesture-cursor-dot {
+  width: 6px;
+  height: 6px;
+  background: #fff3c4;
+  box-shadow: 0 0 8px rgba(255, 215, 0, 0.9);
+}
+
 @media (max-width: 700px) {
   .tree-title-sub, .tree-hint { display: none; }
   .tree-toolbar { left: 12px; right: 12px; justify-content: center; }

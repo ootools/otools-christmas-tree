@@ -16,7 +16,7 @@
   "loading": "正在读取照片…",
   "noPhotos": "文件夹里没有可用的图片（支持 jpg/png/webp/gif/bmp）",
   "folderError": "读取文件夹失败",
-  "gestureStatus": "手势：握拳聚合 · 张开散开 · 左右移动旋转",
+  "gestureStatus": "手势：握拳聚合 · 张开散开 · 左右移动旋转 · 伸食指指照片点开",
   "gestureLoading": "手势模型加载中…",
   "gestureError": "手势模型加载失败，可用鼠标操作",
   "admin": "点击照片看大图 · 拖拽旋转 · 滚轮缩放",
