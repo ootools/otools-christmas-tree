@@ -69,22 +69,56 @@ export function useGestureControl({ enabled, debug, onAction, onRotate }: Option
     let lastTimestamp = 0;
 
     const setup = async () => {
-      updateStatus(t('gestureLoading'));
+      const fail = (stage: string, err: unknown) => {
+        const raw = err instanceof Error ? err.message : String(err);
+        const detail = (raw || 'unknown').replace(/\s+/g, ' ').slice(0, 96);
+        updateStatus(`手势失败 · ${stage}: ${detail}`);
+      };
       try {
+        updateStatus('手势 · 加载识别模块…');
         const vision = await import('@mediapipe/tasks-vision');
         if (cancelled) return;
         DrawingUtilsCtorRef = vision.DrawingUtils as DrawingUtilsCtor;
         handConnections = vision.GestureRecognizer.HAND_CONNECTIONS;
+
+        // 自检：确认三个本地资源在自定义 scheme 下能被 fetch 读取。
+        // MediaPipe 用 fetch 加载 wasm/模型，自定义 scheme 的 CORS/MIME 问题都会在此暴露。
+        for (const [label, url] of [
+          ['wasm-js', `${WASM_BASE}/vision_wasm_internal.js`],
+          ['wasm-bin', `${WASM_BASE}/vision_wasm_internal.wasm`],
+          ['model', MODEL_URL],
+        ] as const) {
+          try {
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            await resp.arrayBuffer();
+          } catch (err) {
+            fail(label, err);
+            return;
+          }
+          if (cancelled) return;
+        }
+
+        updateStatus('手势 · 初始化模型…');
         const fileset = await vision.FilesetResolver.forVisionTasks(WASM_BASE);
+        const baseOptions = { modelAssetPath: MODEL_URL };
+        // GPU delegate 在部分 webview/无独显环境会初始化失败，自动回退 CPU。
+        try {
+          recognizer = (await vision.GestureRecognizer.createFromOptions(fileset, {
+            baseOptions: { ...baseOptions, delegate: 'GPU' },
+            runningMode: 'VIDEO',
+            numHands: 1,
+          })) as Recognizer;
+        } catch {
+          recognizer = (await vision.GestureRecognizer.createFromOptions(fileset, {
+            baseOptions: { ...baseOptions, delegate: 'CPU' },
+            runningMode: 'VIDEO',
+            numHands: 1,
+          })) as Recognizer;
+        }
         if (cancelled) return;
-        recognizer = (await vision.GestureRecognizer.createFromOptions(fileset, {
-          baseOptions: {
-            modelAssetPath: MODEL_URL,
-            delegate: 'GPU',
-          },
-          runningMode: 'VIDEO',
-          numHands: 1,
-        })) as Recognizer;
+
+        updateStatus('手势 · 请求摄像头…');
         stream = await navigator.mediaDevices.getUserMedia({ video: true });
         if (cancelled) {
           stream.getTracks().forEach((track) => track.stop());
@@ -96,8 +130,8 @@ export function useGestureControl({ enabled, debug, onAction, onRotate }: Option
         await video.play();
         updateStatus(t('gestureStatus'));
         predict();
-      } catch {
-        updateStatus(t('gestureError'));
+      } catch (err) {
+        fail('加载', err);
       }
     };
 
