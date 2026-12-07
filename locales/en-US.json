@@ -23,7 +23,7 @@
   "gestureStatus": "Fist: assemble · Open palm: disperse · Wave: rotate · Pinch: grab & enlarge photo",
   "gestureLoading": "Loading gesture model…",
   "gestureError": "Gesture model failed to load; use the mouse instead",
-  "admin": "Drag to rotate · Scroll to zoom · Pinch to enlarge a photo",
+  "admin": "Drag to rotate · Scroll to zoom · Click a photo or pinch to enlarge",
   "zooming": "Enlarging photo",
   "backToTree": "Back to nebula",
   "needPhotosForZoom": "Please open a photo folder first"

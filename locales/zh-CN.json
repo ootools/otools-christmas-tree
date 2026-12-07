@@ -23,7 +23,7 @@
   "gestureStatus": "手势：握拳聚合 · 张手散开 · 挥手旋转 · 捏合抓取照片放大",
   "gestureLoading": "手势模型加载中…",
   "gestureError": "手势模型加载失败，可用鼠标操作",
-  "admin": "拖拽旋转 · 滚轮缩放 · 捏合放大照片",
+  "admin": "拖拽旋转 · 滚轮缩放 · 点击照片或捏合放大",
   "zooming": "正在放大照片",
   "backToTree": "返回星云",
   "needPhotosForZoom": "请先打开相册文件夹导入照片"

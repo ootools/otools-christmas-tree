@@ -63,6 +63,8 @@ export interface TreeSceneHandle {
   getState: () => TreeStateValue;
   /** 捏合抓取照片：进入 ZOOM 并选离镜头最近的照片；返回被聚焦的照片（无照片返回 null） */
   zoomToNearestPhoto: () => PhotoSource | null;
+  /** 鼠标点中照片时的回调（与捏合共用同一聚焦逻辑） */
+  setPhotoSelectHandler: (handler: (photo: PhotoSource) => void) => void;
   /** 退出 ZOOM 回到 SCATTER */
   exitZoom: () => void;
   /** 注入/替换照片（来自文件夹），异步解码图片拿真实宽高比 */
@@ -317,9 +319,17 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
     }
   }
 
+  function focusPhoto(index: number): PhotoSource | null {
+    if (index < 0 || index >= photoMeshes.length) return null;
+    zoomTargetIndex = index;
+    currentState = TreeState.ZOOM;
+    rotationVelocity.x = 0;
+    rotationVelocity.y = 0;
+    return photoMeshes[index].userData.photo;
+  }
+
   function zoomToNearestPhoto(): PhotoSource | null {
     if (!photoMeshes.length) return null;
-    currentState = TreeState.ZOOM;
     scene.updateMatrixWorld(true);
     let minDist = Infinity;
     let bestIdx = 0;
@@ -333,10 +343,7 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
         bestIdx = idx;
       }
     });
-    zoomTargetIndex = bestIdx;
-    rotationVelocity.x = 0;
-    rotationVelocity.y = 0;
-    return photoMeshes[bestIdx].userData.photo;
+    return focusPhoto(bestIdx);
   }
 
   function exitZoom(): void {
@@ -376,12 +383,19 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
     handPresent = value;
   }
 
-  // 鼠标拖拽（无手势时的兜底旋转）
+  // 鼠标拖拽（无手势时的兜底旋转）+ 点照片聚焦（手势不稳时的可靠路径）
   let mouseDragging = false;
   let mouseLast = { x: 0, y: 0 };
   let mouseEnabled = true;
+  let mouseDownOnCanvas = false;
+  let pointerMoved = 0;
+  let photoSelectHandler: ((photo: PhotoSource) => void) | null = null;
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
   const onPointerDown = (e: PointerEvent) => {
     if (!mouseEnabled) return;
+    mouseDownOnCanvas = true;
+    pointerMoved = 0;
     mouseDragging = true;
     mouseLast = { x: e.clientX, y: e.clientY };
   };
@@ -389,11 +403,31 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
     if (!mouseDragging || !mouseEnabled) return;
     const dx = (e.clientX - mouseLast.x) / container.clientWidth;
     const dy = (e.clientY - mouseLast.y) / container.clientHeight;
+    pointerMoved += Math.abs(e.clientX - mouseLast.x) + Math.abs(e.clientY - mouseLast.y);
     rotationVelocity.y += dx * 1.2;
     rotationVelocity.x += dy * 0.6;
     mouseLast = { x: e.clientX, y: e.clientY };
   };
-  const onPointerUp = () => { mouseDragging = false; };
+  const onPointerUp = (e: PointerEvent) => {
+    mouseDragging = false;
+    if (!mouseDownOnCanvas) return;
+    mouseDownOnCanvas = false;
+    // 拖动超过 6px 视为旋转，不算点选；已聚焦时也不重复抓取
+    if (!mouseEnabled || pointerMoved > 6 || currentState === TreeState.ZOOM) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    ndc.set(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    camera.updateMatrixWorld();
+    scene.updateMatrixWorld(true);
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(photoMeshes, false);
+    const idx = hits.length ? photoMeshes.indexOf(hits[0].object as PhotoMesh) : -1;
+    const photo = focusPhoto(idx);
+    if (photo) photoSelectHandler?.(photo);
+  };
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
@@ -499,9 +533,11 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
       let targetPos: THREE.Vector3;
       let targetScale = 2;
       if (isZoom && idx === zoomTargetIndex) {
-        const camFront = new THREE.Vector3(0, 0, 80).applyMatrix4(camera.matrixWorld);
+        // 相机默认朝本地 -Z 看：+80 是相机背后，照片会被放到视锥外，永远看不见。
+        // 用 -60 放到镜头正前方，并把照片放大到占据画面一半左右。
+        const camFront = new THREE.Vector3(0, 0, -60).applyMatrix4(camera.matrixWorld);
         targetPos = mainGroup.worldToLocal(camFront);
-        targetScale = 5;
+        targetScale = 7;
         mesh.lookAt(camera.position);
       } else {
         targetPos = isTree ? mesh.userData.treePos : mesh.userData.scatterPos;
@@ -531,6 +567,7 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
     setState,
     getState: () => currentState,
     zoomToNearestPhoto,
+    setPhotoSelectHandler: (handler) => { photoSelectHandler = handler; },
     exitZoom,
     setPhotos,
     addHandDelta,
