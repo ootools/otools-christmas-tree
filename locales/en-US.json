@@ -1,0 +1,23 @@
+{
+  "title": "Christmas Memory Tree",
+  "subtitle": "a tree full of memories",
+  "assemble": "Assemble tree",
+  "disperse": "Disperse memories",
+  "openFolder": "Open photo folder",
+  "restore": "Restore sample photos",
+  "gesture": "Gesture control",
+  "gestureHint": "Experimental: camera permission and internet are required for the model",
+  "debug": "Debug camera",
+  "hideDebug": "Hide camera",
+  "memories": "Memories",
+  "foliage": "Emerald needles",
+  "photosFrom": "From folder",
+  "photosDefault": "Bundled sample photos",
+  "loading": "Reading photos…",
+  "noPhotos": "No supported images found (jpg/png/webp/gif/bmp)",
+  "folderError": "Failed to read folder",
+  "gestureStatus": "Fist: assemble · Open palm: disperse · Move hand: rotate",
+  "gestureLoading": "Loading gesture model…",
+  "gestureError": "Gesture model failed to load; use the mouse instead",
+  "admin": "Drag to rotate · Scroll to zoom"
+}

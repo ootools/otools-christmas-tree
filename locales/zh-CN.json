@@ -1,0 +1,23 @@
+{
+  "title": "圣诞记忆树",
+  "subtitle": "一棵挂满回忆的树",
+  "assemble": "聚合圣诞树",
+  "disperse": "散开记忆",
+  "openFolder": "打开相册文件夹",
+  "restore": "恢复默认照片",
+  "gesture": "手势控制",
+  "gestureHint": "实验功能：开启后需授权摄像头并联网加载识别模型",
+  "debug": "调试画面",
+  "hideDebug": "隐藏画面",
+  "memories": "记忆照片",
+  "foliage": "发光松针",
+  "photosFrom": "来自文件夹",
+  "photosDefault": "内置示例照片",
+  "loading": "正在读取照片…",
+  "noPhotos": "文件夹里没有可用的图片（支持 jpg/png/webp/gif/bmp）",
+  "folderError": "读取文件夹失败",
+  "gestureStatus": "手势：握拳聚合 · 张开散开 · 左右移动旋转",
+  "gestureLoading": "手势模型加载中…",
+  "gestureError": "手势模型加载失败，可用鼠标操作",
+  "admin": "鼠标拖拽旋转 · 滚轮缩放"
+}
