@@ -8,7 +8,7 @@
  *  - 张手 (非握拳非捏合) → 散开 SCATTER（此后挥手可惯性旋转）
  *  - 捏合 (拇指尖 4 与食指尖 8 距离 < 0.10，松开阈值 0.16 迟滞；其余手指伸开，
  *    避免握拳时拇指食指相贴被误判) → 抓取照片放大 ZOOM
- *  - 挥动 (掌心位移增量) → 惯性旋转
+ *  - 挥动 (掌心位移 + 速度) → 快速甩动注入惯性旋转，慢速回手复位被忽略
  *
  * 资源位于 public/mediapipe/，构建后落到 dist/mediapipe/。路径用 import.meta.url
  * 解析成绝对 URL，兼容 OTools 的 otools-plugin:// scheme 与浏览器预览。
@@ -27,8 +27,8 @@ interface Options {
   enabled: boolean;
   debug: boolean;
   onGesture: (gesture: HandGesture) => void;
-  /** 掌心位移增量（归一化坐标），用于惯性旋转 */
-  onSwipe: (dx: number, dy: number) => void;
+  /** 掌心位移增量（归一化坐标）+ 速度（归一化坐标/秒），用于甩动惯性旋转 */
+  onSwipe: (dx: number, dy: number, speed: number) => void;
 }
 
 interface NormalizedLandmark {
@@ -156,6 +156,7 @@ export function useHandGesture({ enabled, debug, onGesture, onSwipe }: Options) 
     let lastGesture: HandGesture | null = null;
     let lastVideoTime = -1;
     let lastPredictTime = 0;
+    let lastSwipeTime = 0;
 
     const setup = async () => {
       const fail = (stage: string, err: unknown) => {
@@ -250,11 +251,17 @@ export function useHandGesture({ enabled, debug, onGesture, onSwipe }: Options) 
               gestureRef.current(gesture);
               lastGesture = gesture;
             }
-            // 挥动增量：用于惯性旋转（新源在 SCATTER 下才响应，由场景端处理）
+            // 挥动增量 + 速度：场景端据此区分「甩动」与「回手复位」。
+            // 速度用真实时间间隔计算，避免预测节流抖动导致快慢误判。
             if (hasLast) {
-              swipeRef.current(palmX - lastHandPos.x, palmY - lastHandPos.y);
+              const dx = palmX - lastHandPos.x;
+              const dy = palmY - lastHandPos.y;
+              const dt = lastSwipeTime > 0 ? (now - lastSwipeTime) / 1000 : 0.05;
+              const speed = Math.hypot(dx, dy) / Math.max(dt, 0.001);
+              swipeRef.current(dx, dy, speed);
             }
             lastHandPos = { x: palmX, y: palmY };
+            lastSwipeTime = now;
             hasLast = true;
           } else {
             hasLast = false;

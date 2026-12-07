@@ -108,10 +108,10 @@ export default function App() {
     if (zoomPhoto) setZoomPhoto(null);
     setSceneState(gesture);
   };
-  const handleSwipe = (dx: number, dy: number) => {
-    // 只在 SCATTER 态响应挥动；位移直接累加成场景角度
+  const handleSwipe = (dx: number, dy: number, speed: number) => {
+    // 只在 SCATTER 态响应挥动；场景端按速度区分甩动/回手
     if (sceneStateRef.current === TreeState.SCATTER) {
-      sceneRef.current?.addHandDelta(dx, dy);
+      sceneRef.current?.addHandDelta(dx, dy, speed);
     }
   };
 

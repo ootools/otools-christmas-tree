@@ -69,8 +69,8 @@ export interface TreeSceneHandle {
   exitZoom: () => void;
   /** 注入/替换照片（来自文件夹），异步解码图片拿真实宽高比 */
   setPhotos: (photos: PhotoSource[]) => Promise<void>;
-  /** 手势挥动增量（弧度），带惯性 */
-  addHandDelta: (dx: number, dy: number) => void;
+  /** 手势挥动增量（归一化坐标）+ 速度：快速甩动注入惯性角速度，慢速回手忽略 */
+  addHandDelta: (dx: number, dy: number, speed: number) => void;
   /** 鼠标拖拽旋转（无手势时） */
   enableMouseDrag: (enabled: boolean) => void;
   dispose: () => void;
@@ -360,27 +360,22 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
       rotationVelocity.x = 0;
       rotationVelocity.y = 0;
     }
-    // 从 TREE 进入 SCATTER 时重置惯性参照，避免跳变
-    if (state === TreeState.SCATTER) {
-      lastHandPos.x = handPos.x;
-      lastHandPos.y = handPos.y;
-    }
   }
 
   // ---- 交互状态 ----
-  const handPos = { x: 0, y: 0 };
-  const lastHandPos = { x: 0, y: 0 };
   const rotationVelocity = { x: 0, y: 0 };
-  let handPresent = false;
+  // iOS 风格惯性滚动：甩动速度超过阈值才注入角速度，靠阻尼滑行并累加；
+  // 慢速位移（手回起点准备下一次滑动）直接忽略，既不带动也不反向，才能连续转整圈。
+  const FLING_SPEED = 0.9; // 归一化坐标/秒，低于此视为回手复位
+  const FLING_GAIN = 0.12; // 位移→角速度增益
+  const MAX_ROT_SPEED = 0.12; // 角速度上限，避免连续甩动失控
 
-  function addHandDelta(dx: number, dy: number): void {
-    // 手势引擎已做平滑；这里把位移转成惯性速度（照搬新源 0.2 / 0.1 系数）
-    handPos.x += dx;
-    handPos.y += dy;
-    handPresent = true;
-  }
-  function setHandPresent(value: boolean): void {
-    handPresent = value;
+  function addHandDelta(dx: number, dy: number, speed: number): void {
+    if (speed < FLING_SPEED) return;
+    rotationVelocity.y += dx * FLING_GAIN;
+    rotationVelocity.x += dy * FLING_GAIN;
+    rotationVelocity.y = THREE.MathUtils.clamp(rotationVelocity.y, -MAX_ROT_SPEED, MAX_ROT_SPEED);
+    rotationVelocity.x = THREE.MathUtils.clamp(rotationVelocity.x, -MAX_ROT_SPEED, MAX_ROT_SPEED);
   }
 
   // 鼠标拖拽（无手势时的兜底旋转）+ 点照片聚焦（手势不稳时的可靠路径）
@@ -404,8 +399,8 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
     const dx = (e.clientX - mouseLast.x) / container.clientWidth;
     const dy = (e.clientY - mouseLast.y) / container.clientHeight;
     pointerMoved += Math.abs(e.clientX - mouseLast.x) + Math.abs(e.clientY - mouseLast.y);
-    rotationVelocity.y += dx * 1.2;
-    rotationVelocity.x += dy * 0.6;
+    rotationVelocity.y += dx * 0.45;
+    rotationVelocity.x += dy * 0.28;
     mouseLast = { x: e.clientX, y: e.clientY };
   };
   const onPointerUp = (e: PointerEvent) => {
@@ -461,25 +456,13 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
       rotationVelocity.x *= 0.8;
       rotationVelocity.y *= 0.8;
     } else if (currentState === TreeState.SCATTER) {
-      if (handPresent) {
-        // 手势位移直接累加成角度：挥多少转多少，可以连续转整圈；
-        // 之前走「速度 + 阻尼」会在原地小幅跟随并逐渐停下，转不到全方位。
-        const deltaX = handPos.x - lastHandPos.x;
-        const deltaY = handPos.y - lastHandPos.y;
-        if (Math.abs(deltaX) > 0.001) mainGroup.rotation.y += deltaX * 2.2;
-        if (Math.abs(deltaY) > 0.001) mainGroup.rotation.x += deltaY * 1.4;
-        rotationVelocity.x = 0;
-        rotationVelocity.y = 0;
-        lastHandPos.x = handPos.x;
-        lastHandPos.y = handPos.y;
-        handPresent = false;
-      }
+      // 速度积分 + 阻尼：甩动注入的角速度持续滑行并逐帧累加到角度，
+      // 手回起点（慢速位移被门控忽略）不再注入，场景保持已转到的角度继续滑行，
+      // 因此能连续转整圈。阻尼 0.97 让惯性滑行更久，接近 iOS 手感。
       mainGroup.rotation.y += rotationVelocity.y;
       mainGroup.rotation.x += rotationVelocity.x;
-      // 惯性只衰减残余速度，不再把俯仰角拉回原位：
-      // 否则转到上/下方后会被慢慢拽回，没法完整看一圈。
-      rotationVelocity.y *= 0.9;
-      rotationVelocity.x *= 0.9;
+      rotationVelocity.y *= 0.97;
+      rotationVelocity.x *= 0.97;
     } else {
       // 聚合态保留手动转到的俯仰角，只保留缓慢自转
       mainGroup.rotation.y += 0.004;
