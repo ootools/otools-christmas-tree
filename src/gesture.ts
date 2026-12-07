@@ -1,11 +1,21 @@
 /**
- * 可选手势控制：从 CDN 按需加载 MediaPipe 模型（不会阻塞圣诞树本体）。
- * 关闭手势时整个 tasks-vision chunk 都不会被下载，插件本体完全离线可用。
+ * 可选手势控制：wasm + 模型随插件本地打包，开启时从插件目录加载，不依赖任何外网/CDN。
+ * 关闭手势时整个 tasks-vision chunk 都不会被加载，圣诞树本体完全离线可用。
+ *
+ * 资源位于 public/mediapipe/，构建后落到 dist/mediapipe/。路径用 import.meta.url
+ * 解析成绝对 URL：dev 模式指向 Vite 的 public 根，构建后指向 dist/assets 的同级目录，
+ * 同时兼容 OTools 的 otools-plugin:// 自定义 scheme 与浏览器预览。
  */
 import { useEffect, useRef, useState } from 'react';
 import { t } from './i18n';
 
 export type TreeAction = 'CHAOS' | 'FORMED';
+
+// import.meta.url 指向本模块 chunk（dev: /src/gesture.ts；build: /assets/gesture-vision-*.js）。
+// ../mediapipe 相对该 chunk 解析：dev 得到 /mediapipe，build 得到 /mediapipe（都在根）。
+const MEDIAPIPE_BASE = new URL('../mediapipe/', import.meta.url).href.replace(/\/$/, '');
+const WASM_BASE = `${MEDIAPIPE_BASE}/wasm`;
+const MODEL_URL = `${MEDIAPIPE_BASE}/gesture_recognizer.task`;
 
 interface Options {
   enabled: boolean;
@@ -65,14 +75,11 @@ export function useGestureControl({ enabled, debug, onAction, onRotate }: Option
         if (cancelled) return;
         DrawingUtilsCtorRef = vision.DrawingUtils as DrawingUtilsCtor;
         handConnections = vision.GestureRecognizer.HAND_CONNECTIONS;
-        const fileset = await vision.FilesetResolver.forVisionTasks(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm',
-        );
+        const fileset = await vision.FilesetResolver.forVisionTasks(WASM_BASE);
         if (cancelled) return;
         recognizer = (await vision.GestureRecognizer.createFromOptions(fileset, {
           baseOptions: {
-            modelAssetPath:
-              'https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task',
+            modelAssetPath: MODEL_URL,
             delegate: 'GPU',
           },
           runningMode: 'VIDEO',
