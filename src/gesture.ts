@@ -36,6 +36,45 @@ interface DrawingUtilsCtor {
   };
 }
 
+/**
+ * OTools 宿主会给插件 webview 注入 Node 兼容层（noder）：全局 `process.versions.node = "20.0.0-tauri"`。
+ * MediaPipe 的 wasm 胶水据此误判为 Node 环境，改走 `require("node:fs")` 读 wasm，被 noder 的
+ * fs 权限系统拒绝（插件默认未声明 fs）→ 初始化失败。
+ *
+ * 这里在 MediaPipe 初始化期间临时把 process 伪装成浏览器环境，让胶水走 fetch 加载同源 wasm，
+ * 初始化完成后原样恢复。不删 process（noder 其它能力仍依赖它），只改胶水判断用到的两个字段。
+ */
+async function createRecognizerAsBrowser(
+  vision: typeof import('@mediapipe/tasks-vision'),
+  fileset: Awaited<ReturnType<typeof import('@mediapipe/tasks-vision')['FilesetResolver']['forVisionTasks']>>,
+  delegate: 'GPU' | 'CPU',
+): Promise<Recognizer> {
+  type Proc = { versions?: Record<string, unknown>; type?: string };
+  const proc = (globalThis as any).process as Proc | undefined;
+  if (!proc || !proc.versions || typeof proc.versions.node === 'undefined') {
+    return vision.GestureRecognizer.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+      runningMode: 'VIDEO',
+      numHands: 1,
+    }) as Promise<Recognizer>;
+  }
+  const savedNode = proc.versions.node;
+  const savedType = proc.type;
+  try {
+    delete proc.versions.node;
+    (proc as any).type = 'renderer';
+    return await vision.GestureRecognizer.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+      runningMode: 'VIDEO',
+      numHands: 1,
+    }) as Recognizer;
+  } finally {
+    proc.versions.node = savedNode;
+    if (typeof savedType === 'undefined') delete (proc as any).type;
+    else (proc as any).type = savedType;
+  }
+}
+
 export function useGestureControl({ enabled, debug, onAction, onRotate }: Options) {
   const [status, setStatus] = useState('');
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -100,21 +139,13 @@ export function useGestureControl({ enabled, debug, onAction, onRotate }: Option
         }
 
         updateStatus('手势 · 初始化模型…');
+        // forVisionTasks 只是拼路径（内部 SIMD 探测不读文件），不需要伪装 process。
         const fileset = await vision.FilesetResolver.forVisionTasks(WASM_BASE);
-        const baseOptions = { modelAssetPath: MODEL_URL };
         // GPU delegate 在部分 webview/无独显环境会初始化失败，自动回退 CPU。
         try {
-          recognizer = (await vision.GestureRecognizer.createFromOptions(fileset, {
-            baseOptions: { ...baseOptions, delegate: 'GPU' },
-            runningMode: 'VIDEO',
-            numHands: 1,
-          })) as Recognizer;
+          recognizer = await createRecognizerAsBrowser(vision, fileset, 'GPU');
         } catch {
-          recognizer = (await vision.GestureRecognizer.createFromOptions(fileset, {
-            baseOptions: { ...baseOptions, delegate: 'CPU' },
-            runningMode: 'VIDEO',
-            numHands: 1,
-          })) as Recognizer;
+          recognizer = await createRecognizerAsBrowser(vision, fileset, 'CPU');
         }
         if (cancelled) return;
 
