@@ -26,11 +26,6 @@ const MAX_PHOTOS = 60;
 const MAX_FILE_BYTES = 12 * 1024 * 1024;
 const SKIP_DIRS = new Set(['node_modules', '__MACOSX', '.git', 'Thumbs.db']);
 
-export const SAMPLE_PHOTOS: PhotoSource[] = [
-  './photos/top.jpg',
-  ...Array.from({ length: 31 }, (_, i) => `./photos/${i + 1}.jpg`),
-].map((url, index) => ({ id: `sample-${index}`, url, name: url.split('/').pop() || `photo-${index}` }));
-
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot < 0 ? '' : name.slice(dot + 1).toLowerCase();

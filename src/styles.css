@@ -150,113 +150,27 @@ html, body, #root {
   border: 1px solid rgba(255, 215, 0, 0.3);
 }
 
-/* 点击照片后的大图浮层 */
-.tree-lightbox {
+/* 捏合放大态下的返回按钮 */
+.tree-back-btn {
   position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5vh 5vw;
-  background: rgba(2, 6, 4, 0.86);
-  backdrop-filter: blur(10px);
-  animation: lightbox-in 0.2s ease-out;
-}
-
-@keyframes lightbox-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.tree-lightbox-figure {
-  margin: 0;
-  max-width: min(92vw, 1100px);
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  cursor: default;
-}
-
-.tree-lightbox-img {
-  display: block;
-  max-width: 100%;
-  max-height: 78vh;
-  object-fit: contain;
-  border-radius: 4px;
-  border: 8px solid #f7f4ea;
-  box-shadow: 0 20px 70px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 215, 0, 0.25);
-  background: #0a0a0a;
-}
-
-.tree-lightbox-caption {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: #e8e6df;
-  letter-spacing: 0.5px;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
-}
-
-.tree-lightbox-tip { font-size: 10px; color: #8a908a; letter-spacing: 0.4px; }
-
-.tree-lightbox-close {
-  position: absolute;
-  top: 18px;
-  right: 22px;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 215, 0, 0.4);
-  background: rgba(4, 12, 8, 0.7);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50vh);
+  margin-top: -190px;
+  padding: 8px 18px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 215, 0, 0.5);
+  background: rgba(4, 12, 8, 0.8);
   color: #f0d88a;
-  font-size: 24px;
-  line-height: 1;
+  font-size: 12px;
+  letter-spacing: 0.6px;
   cursor: pointer;
+  backdrop-filter: blur(6px);
   transition: background 0.18s ease, border-color 0.18s ease;
+  z-index: 20;
 }
 
-.tree-lightbox-close:hover { background: rgba(255, 215, 0, 0.18); border-color: rgba(255, 215, 0, 0.75); }
-
-/* 手势虚拟光标：跟随食指指尖，位于屏幕左上角原点，靠 transform 平移到指尖 */
-.tree-gesture-cursor {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 0;
-  z-index: 15;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-  will-change: transform;
-}
-
-.tree-gesture-cursor-ring,
-.tree-gesture-cursor-dot {
-  position: absolute;
-  display: block;
-  border-radius: 50%;
-  transform: translate(-50%, -50%);
-}
-
-.tree-gesture-cursor-ring {
-  width: 34px;
-  height: 34px;
-  border: 2px solid rgba(255, 215, 0, 0.9);
-  box-shadow: 0 0 12px rgba(255, 215, 0, 0.45), inset 0 0 8px rgba(255, 215, 0, 0.2);
-}
-
-.tree-gesture-cursor-dot {
-  width: 6px;
-  height: 6px;
-  background: #fff3c4;
-  box-shadow: 0 0 8px rgba(255, 215, 0, 0.9);
-}
+.tree-back-btn:hover { background: rgba(255, 215, 0, 0.18); border-color: rgba(255, 215, 0, 0.8); }
 
 @media (max-width: 700px) {
   .tree-title-sub, .tree-hint { display: none; }

@@ -1,35 +1,43 @@
 /**
- * 可选手势控制：wasm + 模型随插件本地打包，开启时从插件目录加载，不依赖任何外网/CDN。
- * 关闭手势时整个 tasks-vision chunk 都不会被加载，圣诞树本体完全离线可用。
+ * 手势控制（HandLandmarker 21 点骨骼版，移植自 Vita0519/ChristmasTree）。
+ * wasm + hand_landmarker.task 模型随插件本地打包，开启时从插件目录加载，不依赖外网。
+ * 关闭手势时整个 tasks-vision chunk 都不会被下载，圣诞树本体完全离线可用。
+ *
+ * 手势判定（照搬新源，基于骨骼几何而非分类模型）：
+ *  - 握拳 (≥3 指尖靠近手腕) → 聚合 TREE
+ *  - 张手 (非握拳非捏合) → 散开 SCATTER（此后挥手可惯性旋转）
+ *  - 捏合 (拇指尖 4 与食指尖 8 距离 < 0.08) → 抓取照片放大 ZOOM
+ *  - 挥动 (掌心位移增量) → 惯性旋转
  *
  * 资源位于 public/mediapipe/，构建后落到 dist/mediapipe/。路径用 import.meta.url
- * 解析成绝对 URL：dev 模式指向 Vite 的 public 根，构建后指向 dist/assets 的同级目录，
- * 同时兼容 OTools 的 otools-plugin:// 自定义 scheme 与浏览器预览。
+ * 解析成绝对 URL，兼容 OTools 的 otools-plugin:// scheme 与浏览器预览。
  */
 import { useEffect, useRef, useState } from 'react';
 import { t } from './i18n';
+import { TreeState, type TreeStateValue } from './treeScene';
 
-export type TreeAction = 'CHAOS' | 'FORMED';
-
-// import.meta.url 指向本模块 chunk（dev: /src/gesture.ts；build: /assets/gesture-vision-*.js）。
-// ../mediapipe 相对该 chunk 解析：dev 得到 /mediapipe，build 得到 /mediapipe（都在根）。
 const MEDIAPIPE_BASE = new URL('../mediapipe/', import.meta.url).href.replace(/\/$/, '');
 const WASM_BASE = `${MEDIAPIPE_BASE}/wasm`;
-const MODEL_URL = `${MEDIAPIPE_BASE}/gesture_recognizer.task`;
+const MODEL_URL = `${MEDIAPIPE_BASE}/hand_landmarker.task`;
+
+export type HandGesture = TreeStateValue;
 
 interface Options {
   enabled: boolean;
   debug: boolean;
-  onAction: (action: TreeAction) => void;
-  onRotate: (speed: number) => void;
-  /** 食指指尖屏幕归一化坐标（已做镜像修正，左上 0,0 → 右下 1,1），visible 表示是否有手 */
-  onCursor: (x: number, y: number, visible: boolean) => void;
-  /** 食指伸出（Pointing_Up）的上升沿：这一帧触发一次「点选」 */
-  onPick: () => void;
+  onGesture: (gesture: HandGesture) => void;
+  /** 掌心位移增量（归一化坐标），用于惯性旋转 */
+  onSwipe: (dx: number, dy: number) => void;
 }
 
-interface Recognizer {
-  recognizeForVideo: (video: HTMLVideoElement, ts: number) => any;
+interface NormalizedLandmark {
+  x: number;
+  y: number;
+  z: number;
+}
+
+interface Landmarker {
+  detectForVideo: (video: HTMLVideoElement, ts: number) => { landmarks?: NormalizedLandmark[][] };
   close?: () => void;
 }
 
@@ -40,38 +48,41 @@ interface DrawingUtilsCtor {
   };
 }
 
+/** 21 点手部骨骼连线（MediaPipe HAND_CONNECTIONS） */
+const HAND_CONNECTIONS: [number, number][] = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [17, 18], [18, 19], [19, 20], [0, 17],
+];
+
 /**
- * OTools 宿主会给插件 webview 注入 Node 兼容层（noder）：全局 `process.versions.node = "20.0.0-tauri"`。
- * MediaPipe 的 wasm 胶水据此误判为 Node 环境，改走 `require("node:fs")` 读 wasm，被 noder 的
- * fs 权限系统拒绝（插件默认未声明 fs）→ 初始化失败。
- *
- * 这里在 MediaPipe 初始化期间临时把 process 伪装成浏览器环境，让胶水走 fetch 加载同源 wasm，
- * 初始化完成后原样恢复。不删 process（noder 其它能力仍依赖它），只改胶水判断用到的两个字段。
+ * OTools 宿主注入 Node 兼容层（noder）：全局 process.versions.node = "20.0.0-tauri"。
+ * MediaPipe wasm 胶水据此误判为 Node，走 require("node:fs") 读 wasm，被 noder fs 权限拒绝。
+ * 初始化期间临时把 process 伪装成浏览器，完成后恢复。
  */
-async function createRecognizerAsBrowser(
+async function createLandmarkerAsBrowser(
   vision: typeof import('@mediapipe/tasks-vision'),
   fileset: Awaited<ReturnType<typeof import('@mediapipe/tasks-vision')['FilesetResolver']['forVisionTasks']>>,
   delegate: 'GPU' | 'CPU',
-): Promise<Recognizer> {
+): Promise<Landmarker> {
   type Proc = { versions?: Record<string, unknown>; type?: string };
   const proc = (globalThis as any).process as Proc | undefined;
+  const build = () => vision.HandLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: MODEL_URL, delegate },
+    runningMode: 'VIDEO',
+    numHands: 1,
+  }) as unknown as Promise<Landmarker>;
   if (!proc || !proc.versions || typeof proc.versions.node === 'undefined') {
-    return vision.GestureRecognizer.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MODEL_URL, delegate },
-      runningMode: 'VIDEO',
-      numHands: 1,
-    }) as Promise<Recognizer>;
+    return build();
   }
   const savedNode = proc.versions.node;
   const savedType = proc.type;
   try {
     delete proc.versions.node;
     (proc as any).type = 'renderer';
-    return await vision.GestureRecognizer.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MODEL_URL, delegate },
-      runningMode: 'VIDEO',
-      numHands: 1,
-    }) as Recognizer;
+    return await build();
   } finally {
     proc.versions.node = savedNode;
     if (typeof savedType === 'undefined') delete (proc as any).type;
@@ -79,19 +90,39 @@ async function createRecognizerAsBrowser(
   }
 }
 
-export function useGestureControl({ enabled, debug, onAction, onRotate, onCursor, onPick }: Options) {
+function classifyGesture(landmarks: NormalizedLandmark[]): { gesture: HandGesture; palmX: number; palmY: number } {
+  const wrist = landmarks[0];
+  const palmX = 1 - (wrist.x + landmarks[9].x) / 2; // 镜像 X
+  const palmY = (wrist.y + landmarks[9].y) / 2;
+
+  // 握拳：4 个指尖到手腕的距离 < 0.25
+  const tips = [8, 12, 16, 20];
+  let folded = 0;
+  for (const tip of tips) {
+    const d = Math.hypot(landmarks[tip].x - wrist.x, landmarks[tip].y - wrist.y);
+    if (d < 0.25) folded += 1;
+  }
+  // 捏合：拇指尖(4) 与食指尖(8) 距离 < 0.08
+  const dPinch = Math.hypot(landmarks[4].x - landmarks[8].x, landmarks[4].y - landmarks[8].y);
+  const isPinch = dPinch < 0.08;
+  const isFist = folded >= 3;
+
+  let gesture: HandGesture;
+  if (isPinch) gesture = TreeState.ZOOM;
+  else if (isFist) gesture = TreeState.TREE;
+  else gesture = TreeState.SCATTER;
+  return { gesture, palmX, palmY };
+}
+
+export function useHandGesture({ enabled, debug, onGesture, onSwipe }: Options) {
   const [status, setStatus] = useState('');
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const actionRef = useRef(onAction);
-  const rotateRef = useRef(onRotate);
-  const cursorRef = useRef(onCursor);
-  const pickRef = useRef(onPick);
+  const gestureRef = useRef(onGesture);
+  const swipeRef = useRef(onSwipe);
   const statusRef = useRef('');
-  actionRef.current = onAction;
-  rotateRef.current = onRotate;
-  cursorRef.current = onCursor;
-  pickRef.current = onPick;
+  gestureRef.current = onGesture;
+  swipeRef.current = onSwipe;
 
   const updateStatus = (next: string) => {
     if (statusRef.current !== next) {
@@ -103,19 +134,19 @@ export function useGestureControl({ enabled, debug, onAction, onRotate, onCursor
   useEffect(() => {
     if (!enabled) {
       updateStatus('');
-      rotateRef.current(0);
-      cursorRef.current(0, 0, false);
       return;
     }
 
     let cancelled = false;
     let frame = 0;
     let stream: MediaStream | null = null;
-    let recognizer: Recognizer | null = null;
+    let landmarker: Landmarker | null = null;
     let DrawingUtilsCtorRef: DrawingUtilsCtor | null = null;
-    let handConnections: any = null;
-    let lastTimestamp = 0;
-    let wasPointing = false;
+    let lastHandPos = { x: 0, y: 0 };
+    let hasLast = false;
+    let lastGesture: HandGesture | null = null;
+    let lastVideoTime = -1;
+    let lastPredictTime = 0;
 
     const setup = async () => {
       const fail = (stage: string, err: unknown) => {
@@ -128,10 +159,8 @@ export function useGestureControl({ enabled, debug, onAction, onRotate, onCursor
         const vision = await import('@mediapipe/tasks-vision');
         if (cancelled) return;
         DrawingUtilsCtorRef = vision.DrawingUtils as DrawingUtilsCtor;
-        handConnections = vision.GestureRecognizer.HAND_CONNECTIONS;
 
-        // 自检：确认三个本地资源在自定义 scheme 下能被 fetch 读取。
-        // MediaPipe 用 fetch 加载 wasm/模型，自定义 scheme 的 CORS/MIME 问题都会在此暴露。
+        // 资源自检：自定义 scheme 下 fetch wasm/模型，暴露 CORS/MIME 问题
         for (const [label, url] of [
           ['wasm-js', `${WASM_BASE}/vision_wasm_internal.js`],
           ['wasm-bin', `${WASM_BASE}/vision_wasm_internal.wasm`],
@@ -149,13 +178,11 @@ export function useGestureControl({ enabled, debug, onAction, onRotate, onCursor
         }
 
         updateStatus('手势 · 初始化模型…');
-        // forVisionTasks 只是拼路径（内部 SIMD 探测不读文件），不需要伪装 process。
         const fileset = await vision.FilesetResolver.forVisionTasks(WASM_BASE);
-        // GPU delegate 在部分 webview/无独显环境会初始化失败，自动回退 CPU。
         try {
-          recognizer = await createRecognizerAsBrowser(vision, fileset, 'GPU');
+          landmarker = await createLandmarkerAsBrowser(vision, fileset, 'GPU');
         } catch {
-          recognizer = await createRecognizerAsBrowser(vision, fileset, 'CPU');
+          landmarker = await createLandmarkerAsBrowser(vision, fileset, 'CPU');
         }
         if (cancelled) return;
 
@@ -177,64 +204,52 @@ export function useGestureControl({ enabled, debug, onAction, onRotate, onCursor
     };
 
     const predict = () => {
-      if (cancelled || !recognizer || !videoRef.current) return;
+      if (cancelled || !landmarker || !videoRef.current) {
+        frame = requestAnimationFrame(predict);
+        return;
+      }
       const video = videoRef.current;
-      if (video.videoWidth > 0) {
+      const now = performance.now();
+      // 20fps 节流（照搬新源 PREDICTION_INTERVAL=50）
+      if (video.videoWidth > 0 && video.currentTime !== lastVideoTime && now - lastPredictTime > 50) {
+        lastVideoTime = video.currentTime;
+        lastPredictTime = now;
         try {
-          lastTimestamp = Math.max(Date.now(), lastTimestamp + 1);
-          const results = recognizer.recognizeForVideo(video, lastTimestamp);
+          let ts = now;
+          ts = Math.max(ts, (predict as any)._lastTs ? (predict as any)._lastTs + 1 : 0);
+          (predict as any)._lastTs = ts;
+          const result = landmarker.detectForVideo(video, ts);
           const canvas = canvasRef.current;
           const ctx = canvas?.getContext('2d');
+          const hand = result.landmarks?.[0];
+
           if (ctx && canvas) {
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
             ctx.clearRect(0, 0, canvas.width, canvas.height);
-            if (debug && results.landmarks?.length && DrawingUtilsCtorRef) {
+            if (debug && hand && DrawingUtilsCtorRef) {
               const drawing = new DrawingUtilsCtorRef(ctx);
-              for (const landmarks of results.landmarks) {
-                drawing.drawConnectors(landmarks, handConnections, { color: '#FFD700', lineWidth: 2 });
-                drawing.drawLandmarks(landmarks, { color: '#D32F2F', lineWidth: 1 });
-              }
+              drawing.drawConnectors(hand, HAND_CONNECTIONS, { color: '#FFD700', lineWidth: 2 });
+              drawing.drawLandmarks(hand, { color: '#D32F2F', lineWidth: 1 });
             }
           }
-          const gesture = results.gestures?.[0]?.[0];
-          if (gesture && gesture.score > 0.4) {
-            if (gesture.categoryName === 'Open_Palm') actionRef.current('CHAOS');
-            if (gesture.categoryName === 'Closed_Fist') actionRef.current('FORMED');
-          }
 
-          // 虚拟光标：用食指指尖（landmark 8）映射到屏幕。摄像头画面在 UI 上镜像显示，
-          // 所以 x 取 (1 - x) 才与用户看到的手同向；y 直接用（图像坐标 y 向下，屏幕也向下）。
-          const handForCursor = results.landmarks?.[0];
-          const tip = handForCursor?.[8];
-          if (tip) {
-            cursorRef.current(1 - tip.x, tip.y, true);
+          if (hand) {
+            const { gesture, palmX, palmY } = classifyGesture(hand);
+            // 状态变化时才上报（捏合持续时只进一次 ZOOM，不重复选照片）
+            if (gesture !== lastGesture) {
+              gestureRef.current(gesture);
+              lastGesture = gesture;
+            }
+            // 挥动增量：用于惯性旋转（新源在 SCATTER 下才响应，由场景端处理）
+            if (hasLast) {
+              swipeRef.current(palmX - lastHandPos.x, palmY - lastHandPos.y);
+            }
+            lastHandPos = { x: palmX, y: palmY };
+            hasLast = true;
           } else {
-            cursorRef.current(0, 0, false);
-          }
-
-          // 「点选」= 食指伸出（Pointing_Up）的上升沿，只在从非指向变为指向的那一帧触发一次，
-          // 避免持续指向时每帧都放大。复位条件为手势变为其它类别或无手势。
-          const pointing = !!gesture && gesture.score > 0.5 && gesture.categoryName === 'Pointing_Up';
-          if (pointing && !wasPointing) pickRef.current();
-          wasPointing = pointing;
-
-          // 旋转用「掌心 5 点平均」而非手腕（landmarks[0]）：手腕位置稳定、x 幅度小，
-          // 恒速映射下几乎转不动；掌心移动幅度更大。系数调大、阈值调小，去掉死区。
-          const hand = results.landmarks?.[0];
-          if (hand && hand.length >= 17) {
-            const palmX = (
-              hand[0].x + hand[5].x + hand[9].x + hand[13].x + hand[17].x
-            ) / 5;
-            // 摄像头画面在 UI 上镜像显示（scaleX(-1)），landmark 来自未镜像的原始帧，
-            // 所以水平方向取反才跟手：手往视图右移 → palmX 变小 → 取反后树跟着往右转。
-            // 这是「每帧累加角度」，60fps 下 0.02 rad/frame ≈ 1.2 rad/s 已是舒适速度。
-            // 掌心偏离中心最多约 0.3，系数 0.12 → 峰值 0.036 rad/frame，再限幅到 ±0.03。
-            const raw = (palmX - 0.5) * 0.12;
-            const speed = Math.max(-0.03, Math.min(0.03, raw));
-            rotateRef.current(Math.abs(speed) > 0.004 ? speed : 0);
-          } else {
-            rotateRef.current(0);
+            hasLast = false;
+            lastGesture = null;
           }
         } catch {
           // 单帧识别失败不中断循环
@@ -248,9 +263,7 @@ export function useGestureControl({ enabled, debug, onAction, onRotate, onCursor
       cancelled = true;
       cancelAnimationFrame(frame);
       stream?.getTracks().forEach((track) => track.stop());
-      recognizer?.close?.();
-      rotateRef.current(0);
-      cursorRef.current(0, 0, false);
+      landmarker?.close?.();
     };
   }, [enabled, debug]);
 
