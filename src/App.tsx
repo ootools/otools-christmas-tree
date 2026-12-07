@@ -163,6 +163,16 @@ export default function App() {
     setSceneState(TreeState.SCATTER);
   };
 
+  // Esc 快捷返回：聚焦态下随时可按
+  useEffect(() => {
+    if (sceneState !== TreeState.ZOOM) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') exitZoom();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sceneState]);
+
   const toggleAssemble = () => {
     if (sceneState === TreeState.ZOOM) {
       exitZoom();
@@ -198,7 +208,9 @@ export default function App() {
       {toast && <div className="tree-toast">{toast}</div>}
       {gestureStatus && <div className="tree-gesture-status">{gestureStatus}</div>}
       {sceneState === TreeState.ZOOM && (
-        <button type="button" className="tree-back-btn" onClick={exitZoom}>{t('backToTree')}</button>
+        <button type="button" className="tree-back-btn" onClick={exitZoom} title="Esc">
+          ← {t('backToTree')} · Esc
+        </button>
       )}
 
       <div className="tree-stats">
