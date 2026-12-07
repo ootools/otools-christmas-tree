@@ -19,5 +19,8 @@
   "gestureStatus": "Fist: assemble · Open palm: disperse · Move hand: rotate",
   "gestureLoading": "Loading gesture model…",
   "gestureError": "Gesture model failed to load; use the mouse instead",
-  "admin": "Drag to rotate · Scroll to zoom"
+  "admin": "Click a photo to enlarge · Drag to rotate · Scroll to zoom",
+  "photoView": "Photo viewer",
+  "photoViewTip": "Click outside or press Esc to close",
+  "close": "Close"
 }

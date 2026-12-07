@@ -150,6 +150,78 @@ html, body, #root {
   border: 1px solid rgba(255, 215, 0, 0.3);
 }
 
+/* 点击照片后的大图浮层 */
+.tree-lightbox {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5vh 5vw;
+  background: rgba(2, 6, 4, 0.86);
+  backdrop-filter: blur(10px);
+  animation: lightbox-in 0.2s ease-out;
+}
+
+@keyframes lightbox-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.tree-lightbox-figure {
+  margin: 0;
+  max-width: min(92vw, 1100px);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  cursor: default;
+}
+
+.tree-lightbox-img {
+  display: block;
+  max-width: 100%;
+  max-height: 78vh;
+  object-fit: contain;
+  border-radius: 4px;
+  border: 8px solid #f7f4ea;
+  box-shadow: 0 20px 70px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 215, 0, 0.25);
+  background: #0a0a0a;
+}
+
+.tree-lightbox-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #e8e6df;
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+}
+
+.tree-lightbox-tip { font-size: 10px; color: #8a908a; letter-spacing: 0.4px; }
+
+.tree-lightbox-close {
+  position: absolute;
+  top: 18px;
+  right: 22px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 215, 0, 0.4);
+  background: rgba(4, 12, 8, 0.7);
+  color: #f0d88a;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.tree-lightbox-close:hover { background: rgba(255, 215, 0, 0.18); border-color: rgba(255, 215, 0, 0.75); }
+
 @media (max-width: 700px) {
   .tree-title-sub, .tree-hint { display: none; }
   .tree-toolbar { left: 12px; right: 12px; justify-content: center; }

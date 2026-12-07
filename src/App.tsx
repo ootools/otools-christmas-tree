@@ -117,7 +117,11 @@ function Foliage({ state }: { state: TreeAction }) {
   );
 }
 
-function PhotoOrnaments({ state, photos }: { state: TreeAction; photos: PhotoSource[] }) {
+function PhotoOrnaments({ state, photos, onSelect }: {
+  state: TreeAction;
+  photos: PhotoSource[];
+  onSelect: (photo: PhotoSource) => void;
+}) {
   const urls = photos.map((photo) => photo.url);
   const textures = useTexture(urls) as THREE.Texture[];
   const count = CONFIG.counts.ornaments;
@@ -188,23 +192,30 @@ function PhotoOrnaments({ state, photos }: { state: TreeAction; photos: PhotoSou
     <group ref={groupRef}>
       {data.map((item, i) => {
         const texture = textures[item.textureIndex];
+        const photo = photos[item.textureIndex];
+        const handleClick = (event: { stopPropagation: () => void }) => {
+          event.stopPropagation();
+          if (photo) onSelect(photo);
+        };
+        const handleOver = () => { document.body.style.cursor = 'zoom-in'; };
+        const handleOut = () => { document.body.style.cursor = ''; };
         return (
           <group key={i} scale={[item.scale, item.scale, item.scale]} rotation={state === 'CHAOS' ? item.chaosRotation : [0, 0, 0]}>
             <group position={[0, 0, 0.015]}>
-              <mesh geometry={photoGeometry}>
+              <mesh geometry={photoGeometry} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
                 <meshStandardMaterial map={texture} roughness={0.5} metalness={0}
                   emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={1} side={THREE.FrontSide} />
               </mesh>
-              <mesh geometry={borderGeometry} position={[0, -0.15, -0.01]}>
+              <mesh geometry={borderGeometry} position={[0, -0.15, -0.01]} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
                 <meshStandardMaterial color={item.borderColor} roughness={0.9} metalness={0} side={THREE.FrontSide} />
               </mesh>
             </group>
             <group position={[0, 0, -0.015]} rotation={[0, Math.PI, 0]}>
-              <mesh geometry={photoGeometry}>
+              <mesh geometry={photoGeometry} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
                 <meshStandardMaterial map={texture} roughness={0.5} metalness={0}
                   emissive={CONFIG.colors.white} emissiveMap={texture} emissiveIntensity={1} side={THREE.FrontSide} />
               </mesh>
-              <mesh geometry={borderGeometry} position={[0, -0.15, -0.01]}>
+              <mesh geometry={borderGeometry} position={[0, -0.15, -0.01]} onClick={handleClick} onPointerOver={handleOver} onPointerOut={handleOut}>
                 <meshStandardMaterial color={item.borderColor} roughness={0.9} metalness={0} side={THREE.FrontSide} />
               </mesh>
             </group>
@@ -345,10 +356,11 @@ function TopStar({ state }: { state: TreeAction }) {
   );
 }
 
-function Experience({ sceneState, rotationSpeed, photos }: {
+function Experience({ sceneState, rotationSpeed, photos, onSelectPhoto }: {
   sceneState: TreeAction;
   rotationSpeed: number;
   photos: PhotoSource[];
+  onSelectPhoto: (photo: PhotoSource) => void;
 }) {
   const controlsRef = useRef<any>(null);
   useFrame(() => {
@@ -380,7 +392,7 @@ function Experience({ sceneState, rotationSpeed, photos }: {
       <group position={[0, -6, 0]}>
         <Foliage state={sceneState} />
         <Suspense key={photoKey} fallback={null}>
-          <PhotoOrnaments state={sceneState} photos={photos} />
+          <PhotoOrnaments state={sceneState} photos={photos} onSelect={onSelectPhoto} />
           <ChristmasElements state={sceneState} />
           <FairyLights state={sceneState} />
           <TopStar state={sceneState} />
@@ -405,6 +417,16 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [gestureEnabled, setGestureEnabled] = useState(false);
   const [debug, setDebug] = useState(false);
+  const [selectedPhoto, setSelectedPhoto] = useState<PhotoSource | null>(null);
+
+  useEffect(() => {
+    if (!selectedPhoto) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedPhoto(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedPhoto]);
 
   const gesture = useGestureControl({
     enabled: gestureEnabled,
@@ -457,9 +479,25 @@ export default function App() {
     <div className="tree-root">
       <div className="tree-canvas">
         <Canvas dpr={[1, 2]} gl={{ toneMapping: THREE.ReinhardToneMapping }} shadows>
-          <Experience sceneState={sceneState} rotationSpeed={rotationSpeed} photos={photos} />
+          <Experience sceneState={sceneState} rotationSpeed={rotationSpeed} photos={photos}
+            onSelectPhoto={setSelectedPhoto} />
         </Canvas>
       </div>
+
+      {selectedPhoto && (
+        <div className="tree-lightbox" role="dialog" aria-modal="true" aria-label={t('photoView')}
+          onClick={() => setSelectedPhoto(null)}>
+          <button type="button" className="tree-lightbox-close" onClick={() => setSelectedPhoto(null)}
+            aria-label={t('close')}>×</button>
+          <figure className="tree-lightbox-figure" onClick={(event) => event.stopPropagation()}>
+            <img src={selectedPhoto.url} alt={selectedPhoto.name} className="tree-lightbox-img" />
+            <figcaption className="tree-lightbox-caption">
+              {selectedPhoto.name}
+              <span className="tree-lightbox-tip">{t('photoViewTip')}</span>
+            </figcaption>
+          </figure>
+        </div>
+      )}
 
       {gestureEnabled && (
         <>

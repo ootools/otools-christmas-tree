@@ -19,5 +19,8 @@
   "gestureStatus": "手势：握拳聚合 · 张开散开 · 左右移动旋转",
   "gestureLoading": "手势模型加载中…",
   "gestureError": "手势模型加载失败，可用鼠标操作",
-  "admin": "鼠标拖拽旋转 · 滚轮缩放"
+  "admin": "点击照片看大图 · 拖拽旋转 · 滚轮缩放",
+  "photoView": "照片查看",
+  "photoViewTip": "点击空白处或按 Esc 关闭",
+  "close": "关闭"
 }
