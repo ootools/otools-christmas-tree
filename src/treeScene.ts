@@ -472,12 +472,13 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
       }
       mainGroup.rotation.y += rotationVelocity.y;
       mainGroup.rotation.x += rotationVelocity.x;
-      rotationVelocity.y *= 0.95;
-      rotationVelocity.x *= 0.95;
-      mainGroup.rotation.x *= 0.98;
+      // 惯性只衰减残余速度，不再把俯仰角拉回原位：
+      // 否则转到上/下方后会被慢慢拽回，没法完整看一圈。
+      rotationVelocity.y *= 0.9;
+      rotationVelocity.x *= 0.9;
     } else {
+      // 聚合态保留手动转到的俯仰角，只保留缓慢自转
       mainGroup.rotation.y += 0.004;
-      mainGroup.rotation.x *= 0.95;
     }
     scene.updateMatrixWorld(true);
     camera.updateMatrixWorld();
