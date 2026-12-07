@@ -100,7 +100,8 @@ export default function App() {
       return;
     }
     if (gesture === TreeState.SCATTER && sceneStateRef.current === TreeState.ZOOM) {
-      // 松手会被识别成张手；聚焦态保持，不自动弹回，由用户主动返回
+      // 捏住放大、松手还原：张开手掌就是松开捏合，立刻回到星云
+      exitZoom();
       return;
     }
     // 握拳聚合：立即退出聚焦
@@ -108,7 +109,7 @@ export default function App() {
     setSceneState(gesture);
   };
   const handleSwipe = (dx: number, dy: number) => {
-    // 只在 SCATTER 态响应挥动惯性（照搬新源）
+    // 只在 SCATTER 态响应挥动；位移直接累加成场景角度
     if (sceneStateRef.current === TreeState.SCATTER) {
       sceneRef.current?.addHandDelta(dx, dy);
     }

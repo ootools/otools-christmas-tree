@@ -462,10 +462,14 @@ export function createTreeScene(container: HTMLElement): TreeSceneHandle {
       rotationVelocity.y *= 0.8;
     } else if (currentState === TreeState.SCATTER) {
       if (handPresent) {
+        // 手势位移直接累加成角度：挥多少转多少，可以连续转整圈；
+        // 之前走「速度 + 阻尼」会在原地小幅跟随并逐渐停下，转不到全方位。
         const deltaX = handPos.x - lastHandPos.x;
         const deltaY = handPos.y - lastHandPos.y;
-        if (Math.abs(deltaX) > 0.001) rotationVelocity.y += deltaX * 0.2;
-        if (Math.abs(deltaY) > 0.001) rotationVelocity.x += deltaY * 0.1;
+        if (Math.abs(deltaX) > 0.001) mainGroup.rotation.y += deltaX * 2.2;
+        if (Math.abs(deltaY) > 0.001) mainGroup.rotation.x += deltaY * 1.4;
+        rotationVelocity.x = 0;
+        rotationVelocity.y = 0;
         lastHandPos.x = handPos.x;
         lastHandPos.y = handPos.y;
         handPresent = false;
