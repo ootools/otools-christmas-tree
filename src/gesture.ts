@@ -4,7 +4,7 @@
  * 关闭手势时整个 tasks-vision chunk 都不会被下载，圣诞树本体完全离线可用。
  *
  * 手势判定（照搬新源，基于骨骼几何而非分类模型）：
- *  - 握拳 (≥2 指尖靠近手腕) → 聚合 TREE
+ *  - 握拳 (≥3 指尖折回到掌指关节，连续 3 帧确认) → 聚合 TREE
  *  - 张手 (非握拳非捏合) → 散开 SCATTER（此后挥手可惯性旋转）
  *  - 捏合 (拇指尖 4 与食指尖 8 距离 < 0.10，松开阈值 0.16 迟滞；其余手指伸开，
  *    避免握拳时拇指食指相贴被误判) → 抓取照片放大 ZOOM
@@ -99,15 +99,20 @@ function classifyGesture(
   const palmX = 1 - (wrist.x + landmarks[9].x) / 2; // 镜像 X
   const palmY = (wrist.y + landmarks[9].y) / 2;
 
-  // 握拳：指尖到手腕的距离明显缩短。阈值放到 0.28，弱光/远景下也能判到；
-  // 先用 fold 计数判断「是不是握拳」，再判断捏合，顺序不能反。
-  const tips = [8, 12, 16, 20];
+  // 握拳：用「手内相对判据」而非指尖到手腕的绝对距离。
+  // 绝对距离阈值（旧版 <0.28）在挥手旋转时会误判：手掌侧转/忽远忽近时透视投影
+  // 让指尖靠近手腕，凑够 2 根就成了握拳。相对判据比较"指尖 vs 掌指关节(MCP)到手腕
+  // 的距离"，手掌缩放/侧转会同时缩放两者，比例基本不变，从根上抗透视干扰。
+  // 手指伸直时 tip 明显远于 MCP（约 2~3 倍）；蜷曲时 tip 折回、接近 MCP。
+  const curlPairs: [number, number][] = [[8, 5], [12, 9], [16, 13], [20, 17]];
   let folded = 0;
-  for (const tip of tips) {
-    const d = Math.hypot(landmarks[tip].x - wrist.x, landmarks[tip].y - wrist.y);
-    if (d < 0.28) folded += 1;
+  for (const [tip, mcp] of curlPairs) {
+    const tipDist = Math.hypot(landmarks[tip].x - wrist.x, landmarks[tip].y - wrist.y);
+    const mcpDist = Math.hypot(landmarks[mcp].x - wrist.x, landmarks[mcp].y - wrist.y);
+    if (mcpDist > 0.001 && tipDist < mcpDist * 1.15) folded += 1;
   }
-  const isFist = folded >= 2;
+  // 4 指中至少 3 根蜷曲才算握拳（旧版 >=2 太松，挥手时容易凑够 2 根）。
+  const isFist = folded >= 3;
   const wasPinching = previous === TreeState.ZOOM;
 
   // 捏合迟滞：进入 0.10（略放宽，弱光/侧身时也捏得到），捏住后放宽到 0.16 才算松开。
@@ -157,6 +162,8 @@ export function useHandGesture({ enabled, debug, onGesture, onSwipe }: Options) 
     let lastVideoTime = -1;
     let lastPredictTime = 0;
     let lastSwipeTime = 0;
+    let fistFrames = 0; // 握拳连续帧计数，过滤挥手侧转的单帧误判
+    const FIST_CONFIRM_FRAMES = 3;
 
     const setup = async () => {
       const fail = (stage: string, err: unknown) => {
@@ -245,7 +252,16 @@ export function useHandGesture({ enabled, debug, onGesture, onSwipe }: Options) 
           }
 
           if (hand) {
-            const { gesture, palmX, palmY } = classifyGesture(hand, lastGesture);
+            const { gesture: raw, palmX, palmY } = classifyGesture(hand, lastGesture);
+            // 握拳需连续多帧确认：挥手旋转时手掌侧转会被瞬间判成握拳，
+            // 单帧误判直接上报会导致滚动中突然收缩。连续 N 帧才认。
+            let gesture = raw;
+            if (raw === TreeState.TREE) {
+              fistFrames += 1;
+              if (fistFrames < FIST_CONFIRM_FRAMES) gesture = lastGesture ?? TreeState.SCATTER;
+            } else {
+              fistFrames = 0;
+            }
             // 状态变化时才上报（捏合持续时只进一次 ZOOM，不重复选照片）
             if (gesture !== lastGesture) {
               gestureRef.current(gesture);
@@ -266,6 +282,7 @@ export function useHandGesture({ enabled, debug, onGesture, onSwipe }: Options) 
           } else {
             hasLast = false;
             lastGesture = null;
+            fistFrames = 0;
           }
         } catch {
           // 单帧识别失败不中断循环
